@@ -1168,8 +1168,9 @@ class BK64_ImportAnimation(Operator):
                 if not path or not os.path.isfile(path):
                     raise PluginError("Pick an animation resource to import.")
 
-                action, frames = import_bk64_animation(context, armature_obj, path, BK64_Settings(scene))
-                self.report({"INFO"}, f"Imported '{action.name}' over {frames} frames.")
+                settings = BK64_Settings(scene)
+                action, frames = import_bk64_animation(context, armature_obj, path, settings)
+                report_warnings(self, settings.warnings, f"Imported '{action.name}' over {frames} frames.")
             return {"FINISHED"}
 
         except Exception as exc:

@@ -251,7 +251,7 @@ Imported materials come in unlit, apart from the reflective ones, because a BK m
 "Import BK Skeleton" does the same for the bones alone, when the mesh isn't wanted, and reads either format too.
 
 ### Importing An Animation
-"Import BK Animation" reads an animation onto the selected armature as a new action, one keyframe per frame. Bones are matched by ID. Import the skeleton of the model the animation belongs to first. An animation naming an ID the rig doesn't have is refused rather than partly applied.
+"Import BK Animation" reads an animation onto the selected armature as a new action, one keyframe per frame. Bones are matched by ID. Import the skeleton of the model the animation belongs to first. The game skips an ID the model doesn't have, and so does the importer, listing the ones it left out. An animation that shares no IDs with the rig is refused.
 
 An imported animation is not a byte for byte copy of the original when exported again. It is exact on every whole frame, to within the translation step above. Between two frames it can differ by a couple of BK units. A key can only sit on a whole frame, and the original's curve leaves the line through its own per frame values by up to two degrees. Use this to read an animation to see how it moves, or to adjust it.
 

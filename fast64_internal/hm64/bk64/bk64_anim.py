@@ -274,7 +274,7 @@ def _value_at(start: int, channel: int, keys, time: float):
 
 
 def import_bk64_animation(context, armature_obj, path: str, settings):
-    # bones are addressed by id. The rig has to carry the ones it names.
+    # bones are addressed by id. A model plays only the ones it has.
     with open(path, "rb") as file:
         start, end, elements = _read_animation(file.read())
     if not elements:
@@ -287,10 +287,15 @@ def import_bk64_animation(context, armature_obj, path: str, settings):
     for bone_id, channel, keys in elements:
         channels.setdefault(bone_id, {})[channel] = keys
     missing = sorted(set(channels) - {bone.bone_id for bone in bones})
-    if missing:
+    if len(missing) == len(channels):
         raise PluginError(
-            f"'{os.path.basename(path)}' animates bone ids {missing}, which '{armature_obj.name}' "
-            "doesn't have. Import that model's skeleton first."
+            f"'{os.path.basename(path)}' animates bone ids {missing}, and '{armature_obj.name}' has none "
+            "of them. Import that model's skeleton first."
+        )
+    if missing:
+        settings.warnings.append(
+            f"Left out bone ids {missing} from '{os.path.basename(path)}', which '{armature_obj.name}' "
+            "doesn't have. The game skips them too."
         )
 
     armature_obj.animation_data_create()
