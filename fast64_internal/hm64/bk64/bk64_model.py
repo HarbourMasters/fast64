@@ -893,8 +893,8 @@ def _warn_reflective(mesh_objects, geo_type: int, warnings):
     if shaded:
         listed = "\n  ".join(shaded)
         warnings.append(
-            "These reflect and read Shade Color, which comes out black with no lights loaded. Combine "
-            f"Texture 0 alone instead:\n  {listed}"
+            "These reflect and read Shade Color, which comes out black with no lights loaded. Alpha can "
+            f"still read Shade. Combine Texture 0 alone for color instead:\n  {listed}"
         )
 
 
