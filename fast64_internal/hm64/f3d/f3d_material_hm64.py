@@ -80,9 +80,9 @@ def _update_scroll_previews():
         s_repeat = 1 << tex_prop.S.mask
         t_repeat = 1 << tex_prop.T.mask
         if s_low is not None:
-            s_low.default_value = preview["tile_lows"][f"{texture_index} S Low"] - (offset_x % s_repeat)
+            s_low.default_value = preview["tile_lows"][f"{texture_index} S Low"] + (offset_x % s_repeat)
         if t_low is not None:
-            t_low.default_value = preview["tile_lows"][f"{texture_index} T Low"] + (offset_y % t_repeat)
+            t_low.default_value = preview["tile_lows"][f"{texture_index} T Low"] - (offset_y % t_repeat)
 
     if _SCROLL_PREVIEWS:
         return 1 / _SCROLL_PREVIEW_FPS
