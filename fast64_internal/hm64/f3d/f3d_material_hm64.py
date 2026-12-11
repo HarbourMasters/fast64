@@ -149,6 +149,12 @@ def _ui_image(
     if not textureProp.menu:
         return
 
+    scroll_box = layout.box().column()
+    scroll_box.prop(textureProp, "scrolling_texture", text="Scrolling Texture")
+    if textureProp.scrolling_texture:
+        scroll_box.prop(textureProp, "scrolling_texture_lr", text="Speed: Left <-> Right", slider=True)
+        scroll_box.prop(textureProp, "scrolling_texture_ud", text="Speed: Up <-> Down", slider=True)
+
     box = layout.box().column()
     if is_hm64_feature_set() and not textureProp.use_tex_reference and textureProp.tex_format[:2] == "CI":
         row = box.row(align=True)
@@ -179,6 +185,9 @@ def _texture_to_dict(self):
         data["customTLUTName"] = self.custom_palette_name
     data["paletteColorCount"] = self.palette_color_count
     data["isVanillaTexture"] = self.is_vanilla_texture
+    data["scrollingTexture"] = self.scrolling_texture
+    data["scrollingTextureLeftRight"] = self.scrolling_texture_lr
+    data["scrollingTextureUpDown"] = self.scrolling_texture_ud
     if self.texture_internal_path:
         data["internalPath"] = self.texture_internal_path
     return data
@@ -189,6 +198,9 @@ def _texture_from_dict(self, data: dict):
     self.custom_palette_name = data.get("customTLUTName", self.custom_palette_name)
     self.palette_color_count = data.get("paletteColorCount", self.palette_color_count)
     self.is_vanilla_texture = data.get("isVanillaTexture", self.is_vanilla_texture)
+    self.scrolling_texture = data.get("scrollingTexture", self.scrolling_texture)
+    self.scrolling_texture_lr = data.get("scrollingTextureLeftRight", self.scrolling_texture_lr)
+    self.scrolling_texture_ud = data.get("scrollingTextureUpDown", self.scrolling_texture_ud)
     self.texture_internal_path = data.get("internalPath", self.texture_internal_path)
 
 
@@ -257,6 +269,29 @@ def register():
         description="Check this if you are using a vanilla texture, this simply does not export a texture image.",
         default=False,
     )
+    TextureProperty.scrolling_texture = bpy.props.BoolProperty(
+        name="Scrolling Texture",
+        description="Enable texture scrolling values for this texture.",
+        default=False,
+    )
+    TextureProperty.scrolling_texture_lr = bpy.props.IntProperty(
+        name="Left <-> Right Speed",
+        description="Horizontal texture scroll amount.",
+        default=0,
+        min=-32768,
+        max=32767,
+        soft_min=-100,
+        soft_max=100,
+    )
+    TextureProperty.scrolling_texture_ud = bpy.props.IntProperty(
+        name="Up <-> Down Speed",
+        description="Vertical texture scroll amount.",
+        default=0,
+        min=-32768,
+        max=32767,
+        soft_min=-100,
+        soft_max=100,
+    )
     TextureProperty.texture_internal_path = bpy.props.StringProperty(
         name="Internal Path",
         description="Points the texture to a separate internal path. Leave this blank to use the normal export path.",
@@ -302,6 +337,9 @@ def unregister():
         TextureProperty: (
             "palette_color_count",
             "is_vanilla_texture",
+            "scrolling_texture",
+            "scrolling_texture_lr",
+            "scrolling_texture_ud",
             "texture_internal_path",
             "custom_palette_name",
             "hd_native_width",
