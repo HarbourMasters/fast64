@@ -1402,6 +1402,11 @@ def saveOrGetF3DMaterial(material, fModel, obj, drawLayer, convertTextureData):
     fMaterial.hm64_optimize_scope = materialScopeKey
     fMaterial.hm64_manifest_material_name = f"mat_{materialBaseName}"
     fMaterial.hm64_manifest_owner_name = getattr(fModel, "hm64_material_manifest_owner_name", None)
+    fMaterial.material.hm64_scroll_textures = [
+        (tile, tex.scrolling_texture_lr, tex.scrolling_texture_ud)
+        for tile, tex in enumerate((f3dMat.tex0, f3dMat.tex1))
+        if tex.scrolling_texture
+    ]
     useDict = all_combiner_uses(f3dMat)
 
     defaults = create_or_get_world(bpy.context.scene).rdp_defaults

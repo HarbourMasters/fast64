@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import bpy
+import time
 from bpy.types import Material, UILayout
 from bpy.utils import register_class, unregister_class
 
@@ -12,6 +13,9 @@ from .f3d_texture_writer_hm64 import applyReferenceSize, getNativeSizeOverride, 
 
 
 _ORIGINALS = {}
+_SCROLL_PREVIEWS = {}
+_SCROLL_PREVIEW_TIMER_RUNNING = False
+_SCROLL_PREVIEW_FPS = 60
 
 _HD_NATIVE_SIZES = (4, 8, 16, 32, 64, 128, 256)
 _HD_NATIVE_SIZE_ITEMS = [
@@ -21,6 +25,135 @@ _HD_NATIVE_SIZE_ITEMS = [
 
 def is_hm64_feature_set() -> bool:
     return True
+
+
+def _scroll_preview_key(material: Material, texture_index: int):
+    return material.as_pointer(), texture_index
+
+
+def _material_scroll_preview_active(material: Material) -> bool:
+    return any(key[0] == material.as_pointer() for key in _SCROLL_PREVIEWS)
+
+
+def _stop_material_scroll_previews(material: Material):
+    for key, preview in list(_SCROLL_PREVIEWS.items()):
+        if preview["material"] != material:
+            continue
+        _restore_scroll_preview(preview)
+        _SCROLL_PREVIEWS.pop(key)
+
+
+def _restore_scroll_preview(preview):
+    material = preview["material"]
+    if material.node_tree is None:
+        return
+    texture_settings = material.node_tree.nodes.get("TextureSettings")
+    if texture_settings is None:
+        return
+    for input_name, value in preview["tile_lows"].items():
+        input_socket = texture_settings.inputs.get(input_name)
+        if input_socket is not None:
+            input_socket.default_value = value
+
+
+def _update_scroll_previews():
+    global _SCROLL_PREVIEW_TIMER_RUNNING
+
+    now = time.perf_counter()
+    for key, preview in list(_SCROLL_PREVIEWS.items()):
+        material = preview["material"]
+        try:
+            tex_prop = getattr(material.f3d_mat, f"tex{preview['texture_index']}")
+        except (AttributeError, ReferenceError):
+            _SCROLL_PREVIEWS.pop(key, None)
+            continue
+
+        elapsed = now - preview["started_at"]
+        offset_x = tex_prop.scrolling_texture_lr * 5 * elapsed
+        offset_y = tex_prop.scrolling_texture_ud * 5 * elapsed
+        texture_settings = material.node_tree.nodes.get("TextureSettings")
+        if texture_settings is None:
+            continue
+        texture_index = preview["texture_index"]
+        s_low = texture_settings.inputs.get(f"{texture_index} S Low")
+        t_low = texture_settings.inputs.get(f"{texture_index} T Low")
+        s_repeat = 1 << tex_prop.S.mask
+        t_repeat = 1 << tex_prop.T.mask
+        if s_low is not None:
+            s_low.default_value = preview["tile_lows"][f"{texture_index} S Low"] + (offset_x % s_repeat)
+        if t_low is not None:
+            t_low.default_value = preview["tile_lows"][f"{texture_index} T Low"] - (offset_y % t_repeat)
+
+    if _SCROLL_PREVIEWS:
+        return 1 / _SCROLL_PREVIEW_FPS
+    _SCROLL_PREVIEW_TIMER_RUNNING = False
+    return None
+
+
+def _stop_all_scroll_previews():
+    for preview in _SCROLL_PREVIEWS.values():
+        _restore_scroll_preview(preview)
+    _SCROLL_PREVIEWS.clear()
+
+
+class HM64_OT_ToggleTextureScrollPreview(bpy.types.Operator):
+    bl_idname = "material.hm64_toggle_texture_scroll_preview"
+    bl_label = "Toggle Texture Scroll Preview"
+    bl_options = {"REGISTER", "UNDO"}
+
+    material_name: bpy.props.StringProperty()
+
+    def execute(self, context):
+        global _SCROLL_PREVIEW_TIMER_RUNNING
+
+        material = bpy.data.materials.get(self.material_name)
+        if material is None or material.node_tree is None:
+            self.report({"ERROR"}, "Material is no longer available.")
+            return {"CANCELLED"}
+
+        if _material_scroll_preview_active(material):
+            _stop_material_scroll_previews(material)
+            return {"FINISHED"}
+
+        started_preview = False
+        for texture_index in range(2):
+            tex_prop = getattr(material.f3d_mat, f"tex{texture_index}")
+            if not tex_prop.scrolling_texture:
+                continue
+            texture_settings = material.node_tree.nodes.get("TextureSettings")
+            if texture_settings is None or not any(
+                node.image is not None for node in base.iter_tex_nodes(material.node_tree, texture_index)
+            ):
+                continue
+            tile_lows = {}
+            for axis in ("S", "T"):
+                input_name = f"{texture_index} {axis} Low"
+                input_socket = texture_settings.inputs.get(input_name)
+                if input_socket is not None:
+                    tile_lows[input_name] = input_socket.default_value
+            if len(tile_lows) != 2:
+                continue
+
+            _SCROLL_PREVIEWS[_scroll_preview_key(material, texture_index)] = {
+                "material": material,
+                "texture_index": texture_index,
+                "tile_lows": tile_lows,
+                "started_at": time.perf_counter(),
+            }
+            started_preview = True
+
+        if not started_preview:
+            self.report({"WARNING"}, "Texture preview requires an image texture.")
+            return {"CANCELLED"}
+
+        if not _SCROLL_PREVIEW_TIMER_RUNNING:
+            _SCROLL_PREVIEW_TIMER_RUNNING = True
+            bpy.app.timers.register(
+                _update_scroll_previews,
+                first_interval=1 / _SCROLL_PREVIEW_FPS,
+                persistent=True,
+            )
+        return {"FINISHED"}
 
 
 def _update_tex_values_field(self: Material, texProperty: TextureProperty, tex_size: list[int], tex_index: int):
@@ -149,6 +282,19 @@ def _ui_image(
     if not textureProp.menu:
         return
 
+    scroll_box = layout.box().column()
+    scroll_box.prop(textureProp, "scrolling_texture", text="Scrolling Texture (Nightly Only)")
+    if textureProp.scrolling_texture:
+        scroll_box.prop(textureProp, "scrolling_texture_lr", text="Speed: Left <-> Right")
+        scroll_box.prop(textureProp, "scrolling_texture_ud", text="Speed: Up <-> Down")
+    is_previewing = _material_scroll_preview_active(material)
+    if textureProp.scrolling_texture or is_previewing:
+        preview_op = scroll_box.operator(
+            HM64_OT_ToggleTextureScrollPreview.bl_idname,
+            text="Stop Preview" if is_previewing else "Preview Scrolling",
+        )
+        preview_op.material_name = material.name
+
     box = layout.box().column()
     if is_hm64_feature_set() and not textureProp.use_tex_reference and textureProp.tex_format[:2] == "CI":
         row = box.row(align=True)
@@ -179,6 +325,9 @@ def _texture_to_dict(self):
         data["customTLUTName"] = self.custom_palette_name
     data["paletteColorCount"] = self.palette_color_count
     data["isVanillaTexture"] = self.is_vanilla_texture
+    data["scrollingTexture"] = self.scrolling_texture
+    data["scrollingTextureLeftRight"] = self.scrolling_texture_lr
+    data["scrollingTextureUpDown"] = self.scrolling_texture_ud
     if self.texture_internal_path:
         data["internalPath"] = self.texture_internal_path
     return data
@@ -189,6 +338,9 @@ def _texture_from_dict(self, data: dict):
     self.custom_palette_name = data.get("customTLUTName", self.custom_palette_name)
     self.palette_color_count = data.get("paletteColorCount", self.palette_color_count)
     self.is_vanilla_texture = data.get("isVanillaTexture", self.is_vanilla_texture)
+    self.scrolling_texture = data.get("scrollingTexture", self.scrolling_texture)
+    self.scrolling_texture_lr = data.get("scrollingTextureLeftRight", self.scrolling_texture_lr)
+    self.scrolling_texture_ud = data.get("scrollingTextureUpDown", self.scrolling_texture_ud)
     self.texture_internal_path = data.get("internalPath", self.texture_internal_path)
 
 
@@ -227,6 +379,7 @@ def _n64_colors_from_dict(self, data: dict):
 
 def register():
     register_class(HM64_OT_ApplyReferenceSize)
+    register_class(HM64_OT_ToggleTextureScrollPreview)
 
     _ORIGINALS["ui_image"] = base.ui_image
     _ORIGINALS["update_tex_values_field"] = base.update_tex_values_field
@@ -256,6 +409,29 @@ def register():
         name="Is Vanilla Texture?",
         description="Check this if you are using a vanilla texture, this simply does not export a texture image.",
         default=False,
+    )
+    TextureProperty.scrolling_texture = bpy.props.BoolProperty(
+        name="Scrolling Texture (Nightly Only)",
+        description="Enable texture scrolling for this texture.",
+        default=False,
+    )
+    TextureProperty.scrolling_texture_lr = bpy.props.IntProperty(
+        name="Left <-> Right Speed",
+        description="Horizontal texture scroll amount.",
+        default=0,
+        min=-32768,
+        max=32767,
+        soft_min=-100,
+        soft_max=100,
+    )
+    TextureProperty.scrolling_texture_ud = bpy.props.IntProperty(
+        name="Up <-> Down Speed",
+        description="Vertical texture scroll amount.",
+        default=0,
+        min=-32768,
+        max=32767,
+        soft_min=-100,
+        soft_max=100,
     )
     TextureProperty.texture_internal_path = bpy.props.StringProperty(
         name="Internal Path",
@@ -289,6 +465,8 @@ def register():
 
 
 def unregister():
+    _stop_all_scroll_previews()
+    unregister_class(HM64_OT_ToggleTextureScrollPreview)
     unregister_class(HM64_OT_ApplyReferenceSize)
 
     base.ui_image = _ORIGINALS["ui_image"]
@@ -302,6 +480,9 @@ def unregister():
         TextureProperty: (
             "palette_color_count",
             "is_vanilla_texture",
+            "scrolling_texture",
+            "scrolling_texture_lr",
+            "scrolling_texture_ud",
             "texture_internal_path",
             "custom_palette_name",
             "hd_native_width",

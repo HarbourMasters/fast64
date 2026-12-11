@@ -332,8 +332,18 @@ def _GfxList_to_soh_xml(self, modelDirPath, objectPath):
     if getattr(self, "hm64_inline_xml", False):
         return ""
     data = '<DisplayList Version="0">\n'
+    scroll_textures = getattr(self, "hm64_scroll_textures", ())
+    scroll_textures_written = False
     for command in self.commands:
+        if isinstance(command, SPEndDisplayList) and not scroll_textures_written:
+            for tile, speed_x, speed_y in scroll_textures:
+                data += f'\t<ScrollTexture Tile="{tile}" SpeedX="{speed_x}" SpeedY="{speed_y}"/>\n'
+            scroll_textures_written = True
         data += "\t" + _call_to_soh_xml(command, modelDirPath, objectPath) + "\n"
+
+    if not scroll_textures_written:
+        for tile, speed_x, speed_y in scroll_textures:
+            data += f'\t<ScrollTexture Tile="{tile}" SpeedX="{speed_x}" SpeedY="{speed_y}"/>\n'
 
     data += "</DisplayList>\n\n"
 
@@ -352,6 +362,8 @@ def _serialize_inline_gfx_list(gfx_list, objectPath):
             stripped = line.lstrip("	")
             if stripped:
                 lines.append(stripped)
+    for tile, speed_x, speed_y in getattr(gfx_list, "hm64_scroll_textures", ()):
+        lines.append(f'<ScrollTexture Tile="{tile}" SpeedX="{speed_x}" SpeedY="{speed_y}"/>')
     return "\n\t".join(lines)
 
 
